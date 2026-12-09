@@ -63,8 +63,7 @@ Delhi has some of the worst air in the world. Using four years of daily pollutio
 | `data/README.md` | Where to download the data |
 
 ## Run it
-
-1. Download the data (see `data/README.md`).
+1. The data is included in `data/`.
 2. Run `analysis/add_winter_indicator.qmd`.
 3. Render the dashboard: `quarto render analysis/PredictingDelhiAQI.qmd`.
 
