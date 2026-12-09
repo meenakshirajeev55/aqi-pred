@@ -5,7 +5,7 @@ Delhi has some of the worst air in the world. Using four years of daily pollutio
 1. **How accurately can we predict the daily Air Quality Index (AQI)** from pollutant readings?
 2. **Can we flag hazardous days (AQI above 300) in advance** so authorities can issue health warnings?
 
-**[View the interactive dashboard](https://meenakshirajeev55.github.io/delhi-aqi/dashboard/)**
+**[View the interactive dashboard](https://meenakshirajeev55.github.io/aqi-pred/dashboard/)**
 
 *Individual project for INFO 4390, University of Denver. Built in R with tidymodels and published as a Quarto dashboard.*
 
