@@ -1,0 +1,63 @@
+/* ===========================
+   1. CLEAN GRAY HEADER
+=========================== */
+
+.navbar {
+  background-color: #4a4a4a !important;
+  color: white !important;
+  border-bottom: none !important;
+}
+
+
+/* ===========================
+   2. REMOVE ANY OLD BG IMAGE
+=========================== */
+
+body::before,
+body::after {
+  content: none !important;
+  background: none !important;
+}
+
+
+/* ===========================
+   3. ACTIVE TAB DARK GRAY
+=========================== */
+
+.nav-tabs .nav-link.active,
+.nav-pills .nav-link.active {
+  background-color: #555555 !important;
+  color: white !important;
+  border-color: #555555 !important;
+}
+
+.nav-tabs .nav-link:hover,
+.nav-pills .nav-link:hover {
+  background-color: #6b6b6b !important;
+  color: white !important;
+}
+
+
+/* ===========================
+   4. SIDEBAR ACTIVE ITEM
+=========================== */
+
+.navbar-nav .nav-link.active,
+.sidebar .nav-link.active {
+  background-color: #555555 !important;
+  color: white !important;
+}
+
+
+/* ===========================
+   5. CLEAN DASHBOARD CARDS
+=========================== */
+
+.card,
+.panel,
+.quarto-dashboard-content,
+.quarto-dashboard-sidebar {
+  background-color: white !important;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}

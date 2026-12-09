@@ -1,0 +1,36 @@
+---
+title: "Add winter indicator"
+format: html
+editor: visual
+---
+
+```{r}
+library(dplyr)
+delhi_df <- read.csv("../data/Cleaned_NSUT.csv")
+```
+
+```{r}
+delhi_df %>%
+  head()
+```
+
+```{r}
+delhi_df <- delhi_df %>%
+  mutate(winter_ind = case_when(
+    Month == 1 ~ 1,
+    Month == 2 ~ 1,
+    Month == 12 ~ 1,
+    TRUE ~ 0
+  ))
+```
+
+```{r}
+delhi_df %>%
+  select(winter_ind) %>%
+  head()
+```
+
+```{r}
+write.csv(delhi_df,"../data/Cleaned_NSUT_with_Winter_Ind.csv")
+
+```

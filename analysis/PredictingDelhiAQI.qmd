@@ -1,0 +1,1199 @@
+---
+title: "Delhi AQI Prediction Dashboard"
+subtitle: "Meenakshi Rajeev"
+format: 
+  dashboard:
+    scrolling: true
+    theme: united
+    css: styles.css
+embed-resources: true
+---
+
+```{r setup, include=FALSE,warning=FALSE}
+#include=FALSE will not include r code in output
+#warning=FALSE will remove any warnings from output
+
+library(GGally) #v2.2.1
+library(ggcorrplot) #v0.1.4.1
+library(flexdashboard) #v0.6.2
+library(rpart) #v4.1.24 Partition package to create trees
+library(rpart.plot) #v3.1.2 creates nicer tree plots
+library(vip) #v0.4.1 vip()
+library(tidymodels) #v1.3.0
+  #library(parsnip) #v1.3.2 linear_reg(), set_engine(), set_mode(), fit(), predict()
+  #library(yardstick) #v1.3.2 metrics(), rac_auc(), roc_curve(), metric_set(), conf_matrix()
+  #library(dplyr) #v1.1.4 %>%, select(), select_if(), filter(), mutate(), group_by(), 
+    #summarize(), tibble()
+  #library(ggplot2) #v3.5.2 ggplot()
+  #library(broom) #v1.0.8 for tidy(), augment(), glance()
+  #library(rsample) #v1.3.0 initial_split()
+library(plotly) #v4.11.0
+library(performance) #v0.14.0 check_model
+library(see) #v0.11.0 for check_model plots from performance
+library(patchwork) #v1.3.1 for check_model plots from performance
+library(knitr) #v1.50 kable(digits=)
+library(gridExtra) #v2.3 grid.arrange()
+library(themis)
+theme_set(theme_bw())
+```
+
+```{r load_data}
+#Load the data
+df_aqi <- read.csv("../data/Cleaned_NSUT_with_Winter_Ind.csv")
+#Removing variables that are not useful for analysis and converting categorical variables to factors
+df_aqi <- dplyr::select(df_aqi,-Date,-Month,-Year,-Days,-Index) %>%
+      mutate(Holidays_Count = factor(Holidays_Count,levels=c(1,0)),
+             winter_ind =factor(winter_ind,levels=c(1,0)),
+  high_aqi = factor(ifelse(AQI > 300, "Hazardous", "Non_Hazardous"),
+                           levels = c("Hazardous", "Non_Hazardous")))
+```
+
+# Introduction
+## Row Project Intro and Variables
+### Column The Project {width=60%} 
+
+::: {.card title="Project Overview"}
+
+
+**Executive Summary**
+
+- This analysis examined daily air quality data in Delhi, India, using pollutant measurements including PM2.5, PM10, NO2, SO2, CO, and Ozone to predict AQI values and classify hazardous air quality days (AQI > 300). A 70/30 train/test split was applied across all models to ensure fair evaluation on unseen data.
+
+- For regression, four models were tested — linear regression, Ridge regression, regression tree, and random forest. Linear and Ridge models performed similarly (R² ≈ 0.87), confirming that multicollinearity was not a significant issue and regularization provided negligible benefit. Tree-based models outperformed linear approaches, with the random forest achieving the best results (RMSE 33.58, R² 0.901), confirming that pollutant-AQI relationships are nonlinear in nature.
+
+- For classification, logistic regression and random forest were used to predict hazardous days. Both models showed strong discrimination (ROC AUC > 0.94), however threshold optimization was essential — at default thresholds both models missed 27% of hazardous days. The random forest at threshold 0.25 is recommended, balancing sensitivity (88.1%) and precision (71.2%) for practical deployment.
+
+- Across all models, *PM2.5* and *PM10* were consistently the *strongest predictors*, while *SO2* and *Holidays_Count* contributed *negligible* value. The *winter indicator* was a significant predictor, supporting the hypothesis that Delhi's air quality worsens in winter months.
+
+- For decision makers, the *random forest models* are recommended for both AQI forecasting and hazard warning systems. Policy efforts should prioritize reducing particulate matter emissions through traffic restrictions, construction controls, and industrial regulations, as PM2.5 and PM10 are the primary drivers of hazardous air quality in Delhi.
+
+**The Problem Description**
+This project aims to use the [Delhi Air Quality Dataset from Kaggle](https://www.kaggle.com/datasets/kunshbhatia/delhi-air-quality-dataset?select=Cleaned_NSUT.xlsx) to examine the effects of pollutants and time-related variables on the Air Quality Index (AQI) of Delhi, India's capital and one of the world's most polluted cities. The dataset contains 1,461 daily observations across 9 variables including PM2.5, PM10, NO2, SO2, CO, Ozone, a winter indicator, and a holiday indicator.
+The analysis is structured around two modeling objectives:
+
+*Regression* — predict the continuous AQI value using pollutant measurements and seasonal indicators. A variety of methods are evaluated including linear regression, Ridge regression, regression tree, and random forest, progressing from simple interpretable models to flexible nonlinear ensemble approaches.
+
+*Classification* — predict whether a given day will have hazardous air quality (AQI > 300), based on the Indian CPCB standard for Very Poor air quality, using logistic regression and random forest classifiers.
+
+Prior to modeling, exploratory data analysis examines the distributions of each variable and their relationships with AQI. Class imbalance in the hazardous day target variable (73% Non-Hazardous, 27% Hazardous) was assessed and SMOTE oversampling was tested. As results were identical with and without oversampling, the natural class distribution was retained, confirming the 73/27 split did not meaningfully impact model performance. Threshold optimization was sufficient to address sensitivity on hazardous days. All models are evaluated on a held-out test set using a 70/30 train/test split to ensure fair and unbiased performance comparison.
+
+:::
+
+### Column Variables {width=40%} 
+::: {.card title="Variables"}
+**TO PREDICT WITH**
+
+* **Holidays_Count**: Indicator showing whether the date is a holiday (1- Holiday, 0 – Weekday) 
+* **PM2.5**: Concentration of fine particulate matter smaller than 2.5 micrometers
+* **PM10**: Concentration of fine particulate matter smaller than 10 micrometers 
+* **NO2**:  Nitrogen dioxide concentration in the air 
+* **SO2**: Sulfur dioxide concentration in the air 
+* **CO**:  Carbon monoxide concentration 
+* **Ozone**: Ground-level ozone concentration
+* **winter_ind**: Indicates whether that day belonged to the winter season
+
+**WE WANT TO PREDICT**
+
+* **AQI**: Air Quality Index — overall air pollution level calculated from pollutants
+* **high_AQI**:  Indicator for High AQI (AQI > 300)
+
+:::
+::: {.card title="Data"}
+This dataset has 1461 rows and 9 variables. 
+
+**Data Sources**
+[Delhi Air Quality Dataset - Kaggle](https://www.kaggle.com/datasets/kunshbhatia/delhi-air-quality-dataset?select=Cleaned_NSUT.xlsx)
+:::
+# Data Exploration
+## Row
+### Column {width=35%}
+ 
+::: {.card title="Data Overview"}
+
+First, looking at the response variables, AQI has a mean of 222, meaning most recorded AQI values in this dataset fall within the Poor range (201-300) on the Indian CPCB AQI scale, where discomfort is experienced by most people. The maximum recorded AQI of 498 approaches the Severe ceiling of 500, falling in the Severe category (401-500) which causes serious health risks even to healthy individuals, highlighting the extreme pollution experienced on Delhi's worst days.
+
+For the classification response variable high_aqi, days with AQI exceeding 300 are classified as Hazardous, corresponding to the CPCB Very Poor and Severe categories where respiratory illness risk is significant. There are 392 Hazardous days (27%) and 1,069 Non-Hazardous days (73%) in the dataset. This moderate class imbalance was assessed by testing SMOTE oversampling on both classifiers — as results were identical with and without oversampling, the natural class distribution was retained with stratified sampling applied to the train/test split.
+
+PM2.5 and PM10 show the widest ranges — PM2.5 ranges from 8.33 to 455.13 and PM10 from 25.41 to 819.24 — suggesting high day-to-day variability in particulate matter concentrations. The average AQI for winter days is higher than non-winter days, supporting the hypothesis that Delhi's air quality worsens during winter months.
+
+:::
+
+### Column {width=45%}
+
+::: {.card title="View the Data Summaries" fill="false"}
+
+```{r}
+summary(df_aqi) %>% kable()
+
+```
+:::
+
+### Column {width=20%}
+
+```{r}
+#| title: Average AQI by Holidays
+#| fill: false
+df_aqi %>%
+  group_by(Holidays_Count) %>%
+  summarize(n=n(), mean(AQI)) %>%
+  kable(digits=2)
+```
+
+```{r}
+#| title: Average AQI by Winter Days
+#| fill: false
+df_aqi %>%
+  group_by(winter_ind) %>%
+  summarize(n=n(),mean(AQI)) %>%
+  kable(digits=2)
+```
+
+
+
+# Data Visualization 
+## Row
+### Column {width=40%}
+
+::: {.card title="Response Variables relationships with predictors"}
+
+* Most of our AQI observations are clustered in the 250-300 range. There is also a slight skew to the right in the AQI distribution. Which makes sense as an AQI more than 300 is Hazardous and rare. 
+
+* With the categorical response variable of high_aqi, there are more Non-Hazardous than Hazardous observations (Non-Hazardous = 1069 and Hazardous = 392). This is sensible as truly hazardous air quality days (AQI > 300) do not occur year-round — they tend to cluster during winter months and periods of high particulate matter concentration in Delhi, meaning clean or moderate air quality days naturally form the majority of observations. To address this imbalance, stratified sampling were applied during preprocessing to ensure the minority Hazardous class was adequately represented during model training.
+
+* Looking at the correlation matrix, the PM2.5, PM10 and NO2 could all be good predictors.
+
+* We can see high correlation between PM2.5 and PM10, which can cause multicollinearity issues. These variables are closely related to each other, causing this high correlation.
+
+
+:::
+
+::: {.card title="AQI vs Continuous Variables"}
+
+```{r, fig.height = 4.5}
+ggcorrplot(cor(dplyr::select(df_aqi,AQI,PM2.5,PM10,NO2,SO2,CO,Ozone)))
+```
+
+:::
+
+### Column {width = 60%}
+
+```{r, fig.height =2.5}
+#| title: High AQI
+ggplotly(ggplot(df_aqi,aes(x=high_aqi)) + geom_bar())
+```
+
+```{r, fig.height = 2.5}
+#| title:  AQI
+ggplotly(ggplot(df_aqi, aes(AQI)) + geom_histogram(bins=20))
+```
+
+## Row {.tabset}
+
+### AQI vs Categorical Variables
+```{r, fig.height = 3.5}
+ggpairs(dplyr::select(df_aqi,AQI,winter_ind, Holidays_Count))
+```
+
+
+### high_aqi vs Continuous Variables #1
+```{r, fig.height = 3.5}
+ggpairs(dplyr::select(df_aqi,high_aqi,PM2.5,PM10,NO2))
+```
+
+### high_aqi vs Continuous Variables #2
+```{r, fig.height = 3.5}
+ggpairs(dplyr::select(df_aqi,high_aqi,SO2,CO,Ozone))
+```
+
+### high_aqi vs Categorical Variables
+```{r, fig.height = 3.5}
+ggplotly(
+df_aqi %>% group_by(Holidays_Count,high_aqi ) %>%
+  summarize(n=n()) %>%
+  ggplot(aes(y=n, x=high_aqi,fill=Holidays_Count, color = )) +
+      geom_bar(position="dodge", stat="identity") +
+      geom_text(aes(label=n), position=position_dodge(width=0.9), vjust=-0.25) +
+      scale_fill_grey(start = 0.3, end = 0.8) +
+      ggtitle("High_AQI vs Holiday Indicator") +
+      coord_flip() #makes horizontal
+)
+ggplotly(
+df_aqi %>% group_by(winter_ind,high_aqi ) %>%
+  summarize(n=n()) %>%
+  ggplot(aes(y=n, x=high_aqi,fill=winter_ind, color = )) +
+      geom_bar(position="dodge", stat="identity") +
+      geom_text(aes(label=n), position=position_dodge(width=0.9), vjust=-0.25) +
+      scale_fill_grey(start = 0.3, end = 0.8) +
+      ggtitle("High_AQI vs Winter Indicator") +
+      coord_flip() #makes horizontal
+)
+
+```
+
+# Models to Predict AQI (Continuous)
+## Row { .tabset}
+
+### Linear Regression
+
+```{r, cache=TRUE}
+set.seed(123)  # for reproducibility
+df_reg <- df_aqi %>% select(-high_aqi)
+aqi_split <- initial_split(df_reg, prop = 0.70)
+df_train <- training(aqi_split)
+df_test <- testing(aqi_split)
+
+#Model and capture metrics
+reg_recipe <- recipe(AQI ~ ., data = df_train) %>% 
+  step_dummy(all_nominal_predictors()) %>%
+  step_normalize(all_predictors()) %>%
+  prep()
+
+df_train_norm <- bake(reg_recipe, df_train)
+df_test_norm <- bake(reg_recipe, df_test)
+
+#Define the model specification
+reg_spec <- linear_reg() %>% ## Class of problem  
+   set_engine("lm") %>% ## The particular function that we use  
+   set_mode("regression") ## type of model
+#Fit the model
+reg1_fit <- reg_spec %>%  
+   fit(AQI ~ .,data = df_train_norm)
+#Capture the predictions and metrics
+pred_reg1_fit <- augment(reg1_fit,df_test_norm)
+curr_metrics <- pred_reg1_fit %>%
+  metrics(truth=AQI,estimate=.pred)
+results_reg <- tibble(model = "Linear Full Model",
+          RMSE = curr_metrics %>% filter(.metric == "rmse") %>% pull(.estimate),
+          MAE  = curr_metrics %>% filter(.metric == "mae")  %>% pull(.estimate),
+          RSQ  = curr_metrics %>% filter(.metric == "rsq")  %>% pull(.estimate)
+          ) 
+```
+
+::: {.card title="Analysis Summary"}
+- An R² of 0.859 means the model explains ~86% of the variance in AQI, which is reasonably strong for air quality prediction. However, an RMSE of 39.7 and MAE of 29.3 AQI points are fairly large errors in this context as AQI categories span ranges of ~ 50 points.
+
+- Holidays, SO2 and CO all have p-values greater than .05. But removing these variables did not improve the R² value and made the error values worse. This shows that the variables have weak but non-zero contributions. 
+
+- The presence of multicollinearity among pollutant predictors and the existence of likely irrelevant variables motivate the use of regularized regression. Ridge regression is expected to stabilize coefficient estimates across correlated predictors so I am using that as the next model.
+
+```{r, cache=TRUE}
+#Metrics
+results_reg %>%
+  kable(digits = 3) 
+#Residual Histogram
+reg1_fit %>%
+  check_model(check=c('normality','linearity'))
+
+```
+
+:::
+
+```{r}
+#| title: The Full Regression Model Coefficients
+tidy(reg1_fit) %>%
+  kable(digits=3) 
+```
+
+### Ridge Regression 
+
+```{r}
+aqi_folds <- vfold_cv(df_train_norm, v = 10)
+aqi_grid <- tibble(penalty = seq(0.0001, 50, len = 100))
+my_metrics = metric_set(yardstick::mae, yardstick::rsq, yardstick::rmse)
+aqi_rrtune_spec <- linear_reg(penalty = tune(),
+                                 mixture = 0) |> 
+                      set_engine("glmnet") |> 
+                      set_mode("regression")
+#Fit a workflow and resample across the folds
+aqi_rrtune_wf <- workflow() |>
+                      add_model(aqi_rrtune_spec) |> 
+                      add_formula(AQI ~ .)
+aqi_rrtune_rs <- aqi_rrtune_wf |>
+                      tune_grid(resamples = aqi_folds, 
+                                grid = aqi_grid,
+                                metrics = my_metrics)
+
+lowest_rmse_rr <- aqi_rrtune_rs |> select_best(metric="rmse") # RMSE penalizes large errors more heavily, which matters for AQI since large mispredictions could misclassify air quality categories
+
+final_rr <- aqi_rrtune_wf |> 
+              finalize_workflow(lowest_rmse_rr)
+final_rr_fit <- final_rr |> 
+                  fit(df_train_norm)
+pred_final_rr_fit <- final_rr_fit |> 
+                        augment(df_test_norm)
+
+curr_metrics <- pred_final_rr_fit |>
+                   my_metrics(truth=AQI,estimate=.pred)
+results_new <- tibble(model = "Ridge Regression",
+          RMSE = curr_metrics %>% filter(.metric == "rmse") %>% pull(.estimate),
+          MAE  = curr_metrics %>% filter(.metric == "mae")  %>% pull(.estimate),
+          RSQ  = curr_metrics %>% filter(.metric == "rsq")  %>% pull(.estimate)
+          )
+results_reg <- bind_rows(results_reg, results_new)
+reg2_rmse <- curr_metrics %>%
+  filter(.metric=='rmse') %>%
+  pull(.estimate)
+
+
+```
+
+::: {.card title="Analysis Summary"}
+
+- Ridge regression was applied to address potential multicollinearity among pollutant predictors, using 10-fold cross-validation to select the optimal penalty parameter
+
+- The optimal penalty approached 0 (λ = 0.0001), suggesting coefficients required minimal shrinkage and multicollinearity was less severe than initially anticipated
+
+- The model achieved an RMSE of 38.62 and R² of 0.870, offering no meaningful improvement over the baseline (RMSE 38.342, R²= 0.869)
+
+- Residual diagnostics revealed a systematic curved pattern at higher fitted values, meaning the model consistently overpredicts high AQI values
+
+- These findings suggest nonlinearity in the data is the primary limitation
+```{r}
+#Metrics
+results_reg %>%
+  kable(digits=3)
+pred_final_rr_fit <- pred_final_rr_fit %>%
+  mutate(.resid = AQI - .pred)
+```
+
+:::
+
+```{r}
+#| title: The Ridge Regression Model Coefficients
+tidy(final_rr_fit) %>%
+  kable(digits=4)
+```
+
+```{r, cache=TRUE}
+#| title: Compare actual (AQI) vs predicted (y_hat) for the Ridge Regression Model
+#Plot the Actual Versus Predicted Values
+ggplotly(ggplot(data = pred_final_rr_fit,
+            aes(x = .pred, y = AQI)) +
+          geom_point(col = "#6e0000") +
+            geom_abline(slope = 1) +
+            ggtitle(paste("Ridge Regression with RMSE",round(reg2_rmse,2))))
+```
+
+### Summary & Next Steps
+
+::: {}
+
+
+- Both the baseline linear regression and Ridge regression models performed similarly, achieving R² values of 0.869 and 0.870 respectively, explaining approximately 87% of AQI variance
+
+- When evaluated fairly on test data, Ridge regression offered no meaningful improvement over the baseline (RMSE 38.62 vs 38.34), and the optimal penalty of λ = 0.0001 confirms the model converged toward the ordinary least squares solution with negligible regularization
+
+- The near-zero optimal penalty indicates multicollinearity was less severe than initially anticipated, meaning Ridge's primary benefit never materialized for this dataset
+
+- PM10 and PM2.5 were the dominant predictors across both models, consistent with domain knowledge as particulate matter is the primary driver of AQI, while SO2 and Holidays_Count remained weak contributors
+
+- CO retained a negative coefficient in both models despite theoretically increasing AQI, suggesting mild multicollinearity persists among the pollutant predictors
+
+- Residual diagnostics revealed a consistent curved pattern at higher fitted values across both models, indicating an underlying nonlinear relationship that linear approaches cannot resolve regardless of regularization
+
+- These findings motivate the exploration of nonlinear models — a regression tree will first be evaluated as an interpretable nonlinear baseline, followed by a random forest to determine whether an ensemble approach can meaningfully improve predictive performance
+:::
+
+## Row { .tabset}
+
+
+```{r}
+set.seed(123)
+
+# Define tunable spec
+tree_tune_spec <- decision_tree(
+  cost_complexity = tune(),
+  tree_depth      = tune(),
+  min_n           = tune()
+) %>%
+  set_engine("rpart") %>%
+  set_mode("regression")
+
+# Define grid
+tree_grid <- grid_regular(
+  cost_complexity(),
+  tree_depth(),
+  min_n(),
+  levels = 4  # 4x4x4 = 64 combinations
+)
+
+# Workflow
+tree_tune_wf <- workflow() %>%
+  add_model(tree_tune_spec) %>%
+  add_formula(AQI ~ .)
+
+# Tune
+tree_tune_rs <- tree_tune_wf %>%
+  tune_grid(resamples = aqi_folds,
+            grid      = tree_grid,
+            metrics   = my_metrics)
+
+# Select best by RMSE
+best_tree <- tree_tune_rs %>% 
+  select_best(metric = "rmse")
+
+# Finalize and fit
+final_tree <- tree_tune_wf %>%
+  finalize_workflow(best_tree)
+
+final_tree_fit <- final_tree %>%
+  fit(df_train_norm)
+
+# Evaluate on test data
+pred_final_tree <- augment(final_tree_fit, df_test_norm)
+
+curr_metrics <- pred_final_tree %>%
+  my_metrics(truth = AQI, estimate = .pred)
+
+results_new <- tibble(
+  model = "Tuned Regression Tree",
+  RMSE = curr_metrics %>% filter(.metric == "rmse") %>% pull(.estimate),
+  MAE  = curr_metrics %>% filter(.metric == "mae")  %>% pull(.estimate),
+  RSQ  = curr_metrics %>% filter(.metric == "rsq")  %>% pull(.estimate)
+)
+
+tree_rmse <- curr_metrics %>%
+  filter(.metric == "rmse") %>%
+  pull(.estimate)
+
+results_reg <- bind_rows(results_reg, results_new)
+
+```
+
+
+### Tuned Regression Tree
+
+::: {.card title="Analysis Summary"}
+
+- A regression tree was tuned using 10-fold cross-validation across cost complexity, tree depth, and minimum node size parameters to find the optimal tree structure
+
+- The tuned model achieved an RMSE of 36.50, MAE of 26.23, and R² of 0.881, outperforming both the baseline linear model and Ridge regression
+
+- PM2.5 and PM10 were the most important predictors by a significant margin, consistent with findings from the linear models, while Holidays_Count contributed negligible importance
+
+- The tree's first split on PM2.5 (< -0.31) confirms particulate matter as the primary driver of AQI, with subsequent splits further refining predictions using PM10, PM2.5, and NO2
+
+- Ozone, which was a significant predictor in the linear models, ranked low in variable importance suggesting its effect is captured indirectly through interactions with other pollutants in the tree structure
+
+- SO2 and CO, previously insignificant in linear models, appeared in deeper splits of the tree — indicating they carry some nonlinear signal that linear regression could not detect
+
+- The predicted vs actual plot reveals vertical cluster, a characteristic limitation of decision trees where all observations  within a leaf node receive the same predicted value — this is expected to improve with Random Forest, which averages predictions across hundreds of trees to produce smoother, more continuous outputs
+
+- The improvement over linear approaches confirms that nonlinear relationships exist in the data, motivating the use of a random forest ensemble to further improve predictive performance
+
+```{r}
+#Metrics
+results_reg %>%
+  kable(digits=3)
+```
+
+:::
+
+::: {.card title="View the Regression Tree and Variable Importance"}
+We see it has 25 leaf nodes.
+```{r}
+#Tree Output
+final_tree_fit %>%
+  extract_fit_engine() %>%
+  rpart.plot(roundint = FALSE,
+             main = "Tuned Regression Tree")
+#VI Plot
+vip(final_tree_fit,
+    aesthetics = list(fill = "#6e0000"))
+```
+
+:::
+
+::: {.card title="Compare actual (AQI) vs predicted (y_hat)"}
+
+```{r}
+#Plot the Actual Versus Predicted Values
+ggplotly(ggplot(data = pred_final_tree,
+            aes(x = .pred, y = AQI)) +
+  geom_point(col = "#6e0000") +
+  geom_abline(slope = 1) +
+  ggtitle(paste("Tuned Regression Tree with RMSE",round(tree_rmse,2))))
+```
+:::
+
+
+### Random Forest
+
+```{r}
+set.seed(123)
+
+# Define tunable spec
+rf_tune_spec <- rand_forest(
+  mtry  = tune(),
+  trees = tune(),
+  min_n = tune()
+) %>%
+  set_engine("ranger",importance = "impurity") %>%
+  set_mode("regression")
+
+# Define grid
+rf_grid <- grid_regular(
+  mtry(range = c(2, 8)),  # range between 2 and total number of predictors
+  trees(range = c(100, 500)),
+  min_n(range = c(2, 20)),
+  levels = 4  # 4x4x4 = 64 combinations
+)
+
+# Workflow
+rf_tune_wf <- workflow() %>%
+  add_model(rf_tune_spec) %>%
+  add_formula(AQI ~ .)
+
+# Tune
+rf_tune_rs <- rf_tune_wf %>%
+  tune_grid(resamples = aqi_folds,
+            grid      = rf_grid,
+            metrics   = my_metrics)
+
+# Select best by RMSE
+best_rf <- rf_tune_rs %>%
+  select_best(metric = "rmse")
+
+# Finalize and fit
+final_rf <- rf_tune_wf %>%
+  finalize_workflow(best_rf)
+
+final_rf_fit <- final_rf %>%
+  fit(df_train_norm)
+
+# Evaluate on test data
+pred_final_rf <- augment(final_rf_fit, df_test_norm)
+
+curr_metrics <- pred_final_rf %>%
+  my_metrics(truth = AQI, estimate = .pred)
+
+results_new <- tibble(
+  model = "Random Forest",
+  RMSE = curr_metrics %>% filter(.metric == "rmse") %>% pull(.estimate),
+  MAE  = curr_metrics %>% filter(.metric == "mae")  %>% pull(.estimate),
+  RSQ  = curr_metrics %>% filter(.metric == "rsq")  %>% pull(.estimate)
+)
+
+results_reg <- bind_rows(results_reg, results_new)
+
+rf_rmse <- curr_metrics %>%
+  filter(.metric == "rmse") %>%
+  pull(.estimate)
+
+```
+
+
+::: {.card title="Analysis Summary"}
+
+- The random forest model was tuned using 10-fold cross-validation across the number of trees, predictors sampled at each split (mtry), and minimum node size, producing the best performing model across all approaches
+
+- The model achieved an RMSE of 33.58, MAE of 23.89, and R² of 0.901, explaining over 90% of AQI variance and representing a meaningful improvement over all previous models
+
+- PM2.5 and PM10 remained the dominant predictors by a large margin, consistent across all models, while Holidays_Count contributed negligible importance confirming it as an uninformative predictor throughout the analysis
+
+- Compared to the regression tree, the vertical banding pattern is eliminated in the predicted vs actual plot — points scatter continuously around the diagonal, demonstrating that averaging across hundreds of trees produces smoother and more precise predictions
+
+- The model performs well across the full AQI range with tighter scatter around the diagonal compared to all previous models, though some variance remains at higher AQI values above 350
+
+- The progression from linear models (R² ~0.87) to regression tree (R² 0.88) to random forest (R² 0.90) confirms that nonlinear ensemble methods are best suited for capturing the complex relationships between pollutants and AQI in Delhi
+```{r}
+results_reg %>%
+  kable(digits=3)
+
+```
+
+:::
+
+::: {.card title="Random Forest Variable Importance"}
+
+```{r}
+#VI Plot
+vip(final_rf_fit,
+    aesthetics = list(fill = "#6e0000"))
+```
+
+:::
+
+::: {.card title="Compare actual (AQI) vs predicted (y_hat) tuned tree"}
+```{r}
+ggplotly(ggplot(data = pred_final_rf,
+            aes(x = .pred, y = AQI)) +
+        geom_point(col = "#6e0000") +
+        geom_abline(slope = 1) +
+        ggtitle(paste("Random Forest with RMSE",round(rf_rmse,2))))
+```
+
+:::
+
+### Final Summary
+
+::: {}
+
+
+- Across all four models, a clear performance progression emerged — linear approaches plateaued around an R² of 0.87, while nonlinear models broke through this ceiling, with the random forest achieving the best performance at R² of 0.901 and RMSE of 33.58
+
+- The baseline linear regression and Ridge regression performed nearly identically, with Ridge offering no meaningful improvement despite being applied to address multicollinearity. The optimal Ridge penalty of λ = 0.0001 confirmed that regularization was unnecessary, as the model converged toward the ordinary least squares solution
+
+- The regression tree was the first model to meaningfully improve over the linear approaches, reducing RMSE from 38.34 to 36.50 and confirming that nonlinear relationships exist in the data that linear models fundamentally cannot capture regardless of regularization
+
+- The random forest delivered the strongest performance across all metrics, reducing RMSE by 12% and MAE by 17% compared to the baseline linear model, with the elimination of the discrete banding pattern seen in the regression tree resulting in smoother and more precise predictions
+
+- PM2.5 and PM10 were the dominant predictors consistently across all models, reinforcing that particulate matter is the primary driver of AQI in Delhi — a finding consistent with domain knowledge and public health research
+
+- Ozone and NO2 were significant in linear models but ranked lower in tree-based variable importance, suggesting their effects are partially captured through interactions with particulate matter predictors in nonlinear models
+
+- SO2 and Holidays_Count were consistently the weakest predictors across all models - SO2 showed an insignificant coefficient in linear models and low importance in tree-based models, while Holidays_Count contributed negligible predictive value throughout the entire analysis
+
+- The residual nonlinearity flagged in the linear and Ridge diagnostic plots was progressively addressed by the tree-based models, with the random forest producing the most well-behaved predicted vs actual relationship across the full AQI range
+
+- Overall, the random forest is recommended as the final regression model for AQI prediction in Delhi, balancing strong predictive performance with robust handling of the nonlinear pollutant relationships present in the data
+:::
+
+# Classification Analysis
+
+## Row { .tabset}
+
+### Logistic Regression Summary
+
+::: {}
+
+- The logistic regression model demonstrated strong discriminative ability with a ROC AUC of 0.954, indicating the model can effectively distinguish between hazardous and non-hazardous days
+
+- At the default threshold of 0.5, the model achieved 89.7% accuracy and 96.0% specificity but missed 27% of actual hazardous days (sensitivity 72.9%), which is a concern in a public health context
+
+- The optimal threshold was lowered to 0.19 to prioritize sensitivity, improving hazardous day detection from 72.9% to 94.1% at the cost of reduced precision (86.9% → 65.7%) and specificity (96.0% → 81.9%)
+
+- For public health applications such as issuing air quality warnings, the lower threshold of 0.19 is preferred since missing a genuinely hazardous day carries greater risk than a false alarm
+
+- These results motivate the use of a Random Forest classifier to determine whether ensemble methods can improve both sensitivity and precision simultaneously
+:::
+
+```{r}
+# Create binary target variable
+df_aqi_class <- df_aqi %>%
+  select(-AQI)  # remove AQI to avoid data leakage
+
+set.seed(123)
+aqi_class_split <- initial_split(df_aqi_class, prop = 0.70,
+                                  strata = high_aqi)  
+df_class_train <- training(aqi_class_split)
+df_class_test  <- testing(aqi_class_split)
+
+# Recipe
+class_recipe <- recipe(high_aqi ~ ., data = df_class_train) %>%
+  step_dummy(all_nominal_predictors()) %>%
+  step_normalize(all_predictors()) %>%
+  prep()
+
+df_class_train_norm <- bake(class_recipe, df_class_train)
+df_class_test_norm  <- bake(class_recipe, df_class_test)
+
+# Define logistic regression spec
+log_spec <- logistic_reg() %>%
+  set_engine("glm") %>%
+  set_mode("classification")
+
+# Fit on training data
+log_fit <- log_spec %>%
+  fit(high_aqi ~ ., data = df_class_train_norm)
+
+# Predictions on test data
+pred_log_fit <- augment(log_fit, df_class_test_norm)
+
+# Metrics
+class_metrics <- metric_set(accuracy, sensitivity, specificity, roc_auc, precision)
+
+log_metrics <- pred_log_fit %>%
+  class_metrics(truth    = high_aqi,
+                estimate = .pred_class,
+                .pred_Hazardous)
+
+# Results table
+results_class <- tibble(
+  model    = "Logistic Regression",
+  Accuracy = log_metrics %>% filter(.metric == "accuracy")    %>% pull(.estimate),
+  Sensitivity = log_metrics %>% filter(.metric == "sensitivity") %>% pull(.estimate),
+  Specificity = log_metrics %>% filter(.metric == "specificity") %>% pull(.estimate),
+  ROC_AUC  = log_metrics %>% filter(.metric == "roc_auc")     %>% pull(.estimate),
+  Precision    = log_metrics %>% filter(.metric == "precision")   %>% pull(.estimate)
+)
+
+
+```
+
+::: {.card title="Metrics and Confusion Matrix"}
+
+We will use all the variables except AQI  because
+this is what the high_AQI is created from. For this model the test and training sets were stratified on the response variable to account for the slight class imbalance.
+```{r}
+results_class %>% kable(digits=3)
+
+# Confusion matrix
+pred_log_fit %>%
+  conf_mat(truth = high_aqi, estimate = .pred_class) %>%
+  autoplot(type = "heatmap")
+
+```
+
+:::
+::: {.card title="Coefficients of Predictors"}
+
+```{r}
+# Coefficients table
+log_fit %>%
+  tidy() %>%
+  kable(digits = 3)
+```
+:::
+
+### Checking the Logistic Regression Cutoff
+
+::: {.card title="View the ROC Curve"}
+
+```{r}
+#Plot the ROC curve
+#DO NOT EDIT FUNCTION
+ROC_graph <- function(pred_data, truth, probs, model_desc="", df_roc = ""){
+    #This function creates a ROC Curve. It will return a df_roc with values
+    #it used to create the graph. It will also add to a previous ROC curve
+    #The inputs are the prediction table (from augment()) and the columns for the
+    #truth and probability values. There is also an optional model description
+    #and a previous df_roc dataframe. The columns need to be strings (i.e., 'sales')
+    #Capture the auc value
+    curr_auc <- pred_data %>%
+                     roc_auc(truth = {{truth}}, {{probs}}) %>%
+                     pull(.estimate)
+    #Capture the thresholds and sens/spec
+    ###First choice creates a new df_roc table
+    if (mode(df_roc) == "character") { #if it is a tibble will be "list"
+        df_roc <- pred_data %>% roc_curve(truth = {{truth}}, {{probs}}) %>% 
+                          mutate(model = paste(model_desc,round(curr_auc,2)))
+    }
+    ###Second choice is if there is already a df_roc that was input
+    else {
+    df_roc <- bind_rows(df_roc,  #use if df_roc exists with other models
+                   pred_data %>% roc_curve(truth = {{truth}}, {{probs}}) %>% 
+                      mutate(model = paste(model_desc,round(curr_auc,2))))
+    }
+    #Plot the ROC Curve(s) 
+    print(ggplot(df_roc, 
+            aes(x = 1 - specificity, y = sensitivity, 
+                group = model, col = model)) +
+            geom_path() +
+            geom_abline(lty = 3)  +
+            scale_color_brewer(palette = "Paired") +
+            theme(legend.position = "top") )
+    #Capture the roc values in a df to add additional ROC curves
+    return(df_roc)
+}
+#Sample Call
+rdf_roc <- ROC_graph(pred_data  = pred_log_fit,
+                    truth      = high_aqi,
+                    probs      = .pred_Hazardous,
+                    model_desc = "Logistic Regression")
+levels(df_class_train_norm$high_aqi)
+```
+
+:::
+
+::: {.card title="Best Threshold "}
+
+```{r}
+#Find Best Threshold cutoff
+ROC_threshold <- function(pred_data,truth,probs) {
+  #This function finds the cutoff with the max sum of sensitivity and specificity
+  #Created tidy version of:
+  #http://scipp.ucsc.edu/~pablo/pulsarness/Step_02_ROC_and_Table_function.html
+  #The inputs are the prediction table (from augment()) and the columns for the
+  #truth and estimate values. The columns need to be strings (i.e., 'sales')
+
+  roc_curve_tbl <- pred_data %>%
+                    roc_curve(truth = {{truth}}, {{probs}})
+  auc = pred_data %>%
+              roc_auc(truth = {{truth}}, {{probs}}) %>%
+              pull(.estimate)
+  best_row = which.max(roc_curve_tbl$specificity + roc_curve_tbl$sensitivity)
+  return(tibble(Best_Cutoff = round(pull(roc_curve_tbl[best_row,'.threshold']),4),
+         Sensitivity = round(pull(roc_curve_tbl[best_row,'sensitivity']),4),
+         Specificity =round(pull(roc_curve_tbl[best_row,'specificity']),4),
+         AUC_for_Model = round(auc,4)))
+}
+best_cut_log <- ROC_threshold(pred_data = pred_log_fit,
+              truth     = high_aqi,
+              probs     = .pred_Hazardous)
+best_cut_log %>% kable(digits =3)
+```
+
+We can see that when we change the model to examine the best cutoff of `r round(best_cut_log[[1]],2)` that it  increases sensitivity, slightly decreases specificity, and precision does go down.
+```{r}
+
+pred_log_fit <- pred_log_fit %>%
+  mutate(pred_Hazardous_bestcut = factor(
+    ifelse(.pred_Hazardous > best_cut_log[[1]], "Hazardous", "Non_Hazardous"),
+    levels = c("Hazardous", "Non_Hazardous")
+  ))
+
+# Confusion matrix
+pred_log_fit %>%
+  conf_mat(truth = high_aqi, estimate = pred_Hazardous_bestcut) %>%
+  autoplot(type = "heatmap")
+
+
+# Separate metrics - class metrics and roc_auc separately
+curr_class_metrics <- pred_log_fit %>%
+  metric_set(accuracy, sensitivity, specificity, precision)(
+    truth    = high_aqi,
+    estimate = pred_Hazardous_bestcut
+  )
+
+curr_roc <- pred_log_fit %>%
+  roc_auc(truth = high_aqi, .pred_Hazardous)
+
+results_new <- tibble(
+  model       = paste("Logistic Regression Cutoff", round(best_cut_log[[1]], 2)),
+  Accuracy    = curr_class_metrics %>% filter(.metric == "accuracy")    %>% pull(.estimate),
+  Sensitivity = curr_class_metrics %>% filter(.metric == "sensitivity") %>% pull(.estimate),
+  Specificity = curr_class_metrics %>% filter(.metric == "specificity") %>% pull(.estimate),
+  ROC_AUC     = curr_roc %>% pull(.estimate),
+  Precision   = curr_class_metrics %>% filter(.metric == "precision")   %>% pull(.estimate)
+)
+
+results_class <- bind_rows(results_class, results_new)
+
+results_class %>%
+  kable(digits = 3, align = 'l')
+```
+
+:::
+
+
+## Row { .tabset}
+
+### Random Forest
+
+::: {}
+
+For our final model, we will use Random Forest Classifier to explore High AQI.
+- The random forest classifier was tuned using 10-fold cross-validation across three hyperparameters — the number of trees, the number of predictors sampled at each split (mtry), and the minimum node size — with ROC AUC used as the tuning metric to prioritize overall discrimination ability over raw accuracy
+
+- The tuned model achieved a ROC AUC of 0.947, confirming strong ability to distinguish between hazardous and non-hazardous days across all possible thresholds
+
+- At the default threshold of 0.5, the model achieved 88.4% accuracy, 72.9% sensitivity, and 94.1% specificity — correctly identifying most non-hazardous days but missing approximately 27% of actual hazardous days
+
+- Applying the optimal threshold of 0.25 improved sensitivity from 72.9% to 88.1%, meaning the model now correctly flags the majority of hazardous days, at the cost of a modest reduction in specificity (94.1% → 86.9%) and precision (81.9% → 71.2%)
+
+- PM2.5 and PM10 were the dominant predictors by variable importance, consistent with findings across all regression and classification models throughout the analysis
+
+- Compared to logistic regression, the random forest at its optimal threshold offered a better precision-sensitivity tradeoff — achieving nearly as high sensitivity (88.1% vs 94.1%) while generating significantly fewer false alarms (precision 71.2% vs 65.7%)
+
+- The random forest classifier is recommended as the final classification model, offering robust and well-balanced performance suitable for practical hazardous AQI prediction in Delhi
+
+```{r}
+set.seed(123)
+
+# Define tunable spec
+rf_class_spec <- rand_forest(
+  mtry  = tune(),
+  trees = tune(),
+  min_n = tune()
+) %>%
+  set_engine("ranger", importance = "impurity") %>%
+  set_mode("classification")
+
+# Define grid
+rf_class_grid <- grid_regular(
+  mtry(range  = c(2, 8)),
+  trees(range = c(100, 500)),
+  min_n(range = c(2, 20)),
+  levels = 4
+)
+
+# Workflow
+rf_class_wf <- workflow() %>%
+  add_model(rf_class_spec) %>%
+  add_formula(high_aqi ~ .)
+
+# Folds on classification training data
+aqi_class_folds <- vfold_cv(df_class_train_norm, v = 10)
+
+# Tune
+rf_class_tune_rs <- rf_class_wf %>%
+  tune_grid(resamples = aqi_class_folds,
+            grid      = rf_class_grid,
+            metrics   = metric_set(accuracy, roc_auc))
+
+# Select best by ROC AUC
+best_rf_class <- rf_class_tune_rs %>%
+  select_best(metric = "roc_auc")
+
+# Finalize and fit
+final_rf_class <- rf_class_wf %>%
+  finalize_workflow(best_rf_class)
+
+final_rf_class_fit <- final_rf_class %>%
+  fit(df_class_train_norm)
+
+# Predictions on test data
+pred_rf_class_fit <- augment(final_rf_class_fit, df_class_test_norm)
+
+# Metrics at default threshold
+curr_class_metrics <- pred_rf_class_fit %>%
+  metric_set(accuracy, sensitivity, specificity, precision)(
+    truth    = high_aqi,
+    estimate = .pred_class
+  )
+
+curr_roc <- pred_rf_class_fit %>%
+  roc_auc(truth = high_aqi, .pred_Hazardous)
+
+results_new <- tibble(
+  model       = "Random Forest",
+  Accuracy    = curr_class_metrics %>% filter(.metric == "accuracy")    %>% pull(.estimate),
+  Sensitivity = curr_class_metrics %>% filter(.metric == "sensitivity") %>% pull(.estimate),
+  Specificity = curr_class_metrics %>% filter(.metric == "specificity") %>% pull(.estimate),
+  ROC_AUC     = curr_roc %>% pull(.estimate),
+  Precision   = curr_class_metrics %>% filter(.metric == "precision")   %>% pull(.estimate)
+)
+
+results_class <- bind_rows(results_class, results_new)
+
+results_class %>%
+  kable(digits = 3, align = 'l')
+
+
+
+```
+
+:::
+
+::: {.card title="Metrics and VI Plot"}
+```{r}
+
+# Confusion matrix
+pred_rf_class_fit %>%
+  conf_mat(truth = high_aqi, estimate = .pred_class) %>%
+  autoplot(type = "heatmap")
+
+# Variable importance
+final_rf_class_fit %>%
+  extract_fit_parsnip() %>%
+  vip(aesthetics = list(fill = "#6e0000")) +
+  ggtitle("Random Forest Classifier Variable Importance")
+```
+
+:::
+
+### Checking the Logistic Cutoff
+::: {.card title="View the ROC Curve"}
+
+```{r}
+# ROC Curve - add to existing logistic regression ROC
+rdf_roc <- ROC_graph(pred_data  = pred_rf_class_fit,
+                    truth      = high_aqi,
+                    probs      = .pred_Hazardous,
+                    model_desc = "Random Forest",
+                    df_roc     = rdf_roc)
+```
+
+:::
+
+::: {.card title="Best Threshold "}
+
+We can see that similar to the logistic regression, when we change the model to examine the best cutoff of 0.25 that it slightly increases sensitivity, slightly decreases specificity, and precision does go down.
+
+```{r}
+# Best threshold
+best_cut_rf <- ROC_threshold(pred_data = pred_rf_class_fit,
+                              truth     = high_aqi,
+                              probs     = .pred_Hazardous)
+
+
+best_cut_rf %>% kable(digits =3)
+
+
+
+
+pred_rf_class_fit <- pred_rf_class_fit %>%
+  mutate(pred_Hazardous_bestcut = factor(
+    ifelse(.pred_Hazardous > best_cut_rf[[1]], "Hazardous", "Non_Hazardous"),
+    levels = c("Hazardous", "Non_Hazardous")
+  ))
+
+# Confusion matrix
+pred_rf_class_fit %>%
+  conf_mat(truth = high_aqi, estimate = pred_Hazardous_bestcut) %>%
+  autoplot(type = "heatmap")
+
+# Metrics
+curr_class_metrics <- pred_rf_class_fit %>%
+  metric_set(accuracy, sensitivity, specificity, precision)(
+    truth    = high_aqi,
+    estimate = pred_Hazardous_bestcut
+  )
+
+curr_roc <- pred_rf_class_fit %>%
+  roc_auc(truth = high_aqi, .pred_Hazardous)
+
+results_new <- tibble(
+  model       = paste("Random Forest Cutoff", round(best_cut_rf[[1]], 2)),
+  Accuracy    = curr_class_metrics %>% filter(.metric == "accuracy")    %>% pull(.estimate),
+  Sensitivity = curr_class_metrics %>% filter(.metric == "sensitivity") %>% pull(.estimate),
+  Specificity = curr_class_metrics %>% filter(.metric == "specificity") %>% pull(.estimate),
+  ROC_AUC     = curr_roc %>% pull(.estimate),
+  Precision   = curr_class_metrics %>% filter(.metric == "precision")   %>% pull(.estimate)
+)
+
+results_class <- bind_rows(results_class, results_new)
+
+results_class %>%
+  kable(digits = 3, align = 'l')
+```
+:::
+
+### Final Summary
+
+::: {}
+
+- Both logistic regression and random forest demonstrated strong discriminative ability with ROC AUC values of 0.954 and 0.947 respectively, confirming that hazardous AQI days can be predicted effectively from pollutant measurements alone
+
+- At default thresholds, both models performed similarly — achieving around 88-90% accuracy but identical sensitivity of 72.9%, meaning nearly 1 in 3 hazardous days were missed without threshold adjustment
+
+- Threshold optimization was critical for both models given the public health context — lowering the decision boundary prioritized sensitivity over precision, ensuring fewer hazardous days go undetected at the cost of more false alarms
+Logistic regression at threshold 0.19 achieved the highest sensitivity of 94.1%, making it the best choice when missing a hazardous day is considered the most costly error
+
+- Random forest at threshold 0.25 offered the best overall balance, achieving 88.1% sensitivity and 71.2% precision — detecting most hazardous days while generating fewer unnecessary false alarms than the adjusted logistic regression
+PM2.5 and PM10 were the dominant predictors in the random forest classifier, consistent with findings across all regression models, reinforcing that particulate matter is the primary indicator of hazardous air quality in Delhi
+
+- The classification results support the original hypothesis that Delhi experiences worsening air quality under certain conditions — the models confirm that hazardous days follow predictable pollutant patterns that can be detected with high accuracy
+
+- For practical deployment, the random forest at threshold 0.25 is recommended as the final classification model, balancing reliable hazardous day detection with acceptable false alarm rates suitable for public health warning systems
+:::
+
+# Conclusion
+
+
+::: {.card title="REGRESSION FINDINGS"}
+
+- The Random Forest model is the recommended approach for predicting 
+  daily AQI values, achieving an RMSE of 33.58 and R² of 0.901
+- On average, predictions are within 23.89 AQI points of the actual value
+- PM2.5 and PM10 are consistently the strongest drivers of AQI across 
+  all models — policies targeting particulate matter emissions will have 
+  the greatest impact on air quality improvement
+  
+```{r}
+# Regression Models Comparison
+results_reg %>%
+  kable(digits = 3, align = 'l',
+        caption = "Regression Models Performance Comparison")
+```  
+
+:::
+
+::: {.card title="Compare all Regression Models"}
+```{r}
+# Combine all predictions with model labels
+all_preds <- bind_rows(
+  pred_reg1_fit %>% 
+    select(AQI, .pred) %>% 
+    mutate(model = "Linear Regression"),
+  pred_final_rr_fit %>% 
+    select(AQI, .pred) %>% 
+    mutate(model = "Ridge Regression"),
+  pred_final_tree %>% 
+    select(AQI, .pred) %>% 
+    mutate(model = "Regression Tree"),
+  pred_final_rf %>% 
+    select(AQI, .pred) %>% 
+    mutate(model = "Random Forest")
+)
+
+# Plot all regression models together
+ggplotly(
+  ggplot(all_preds, aes(x = .pred, y = AQI, color = model)) +
+    geom_point(alpha = 0.3, size = 0.8) +
+    geom_abline(slope = 1, linetype = "dashed") +
+    facet_wrap(~ model, nrow = 2) +
+    scale_color_manual(values = c("#6e0000", "#a00000", 
+                                   "#d00000", "#ff4444")) +
+    labs(title = "Actual vs Predicted — All Regression Models",
+         x = "Predicted AQI", y = "Actual AQI") +
+    theme(legend.position = "none")
+)
+```
+
+:::
+
+
+::: {.card title="CLASSIFICATION FINDINGS"}
+
+- The Random Forest classifier at threshold 0.25 is recommended for 
+  flagging hazardous air quality days (AQI > 300)
+- The model correctly identifies 88.1% of hazardous days with 71.2% precision
+- For maximum safety, the Logistic Regression at threshold 0.19 detects 
+  94.1% of hazardous days, at the cost of more false alarms
+- Authorities can use these models to issue advance health warnings,
+  restrict traffic, or implement emergency pollution controls
+
+```{r}
+# Classification Models Comparison
+results_class %>%
+  kable(digits = 3, align = 'l',
+        caption = "Classification Models Performance Comparison")
+        
+```
+
+:::
+
+::: {.card title="ROC Curves"}
+```{r}
+
+ggplot(rdf_roc, aes(x = 1 - specificity, 
+                    y = sensitivity,
+                    group = model, 
+                    col = model)) +
+  geom_path(linewidth = 1) +
+  geom_abline(lty = 3) +
+  scale_color_manual(values = c("#6e0000", "#d00000")) +
+  labs(title = "ROC Curves — All Classification Models",
+       x = "1 - Specificity (False Positive Rate)",
+       y = "Sensitivity (True Positive Rate)") +
+  theme(legend.position = "top")
+```
+:::
+
+
+::: {.card title="Overall Conclusion"}
+
+KEY INSIGHT:
+- Nonlinear ensemble models (Random Forest) outperformed linear approaches
+  for both regression and classification tasks, confirming that the 
+  relationship between pollutants and AQI in Delhi is complex and 
+  nonlinear in nature
+       
+```{r}
+# RMSE comparison bar chart for regression
+results_reg %>%
+  ggplot(aes(x = reorder(model, RMSE), y = RMSE, fill = model)) +
+  geom_col(fill = "#6e0000") +
+  geom_text(aes(label = round(RMSE, 2)), 
+            hjust = -0.2, size = 3.5) +
+  coord_flip() +
+  labs(title = "Regression Models — RMSE Comparison",
+       x = "", y = "RMSE (lower is better)") +
+  theme(legend.position = "none")
+
+# Sensitivity comparison bar chart for classification
+results_class %>%
+  filter(!grepl("Cutoff", model)) %>%  # default threshold only
+  ggplot(aes(x = reorder(model, Sensitivity), 
+             y = Sensitivity, fill = model)) +
+  geom_col(fill = "#6e0000") +
+  geom_text(aes(label = round(Sensitivity, 3)),
+            hjust = -0.2, size = 3.5) +
+  coord_flip() +
+  labs(title = "Classification Models — Sensitivity Comparison",
+       x = "", y = "Sensitivity (higher is better)") +
+  theme(legend.position = "none")
+```
+:::
